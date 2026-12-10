@@ -8,12 +8,32 @@ from google.genai import types
 load_dotenv()
 API_KEY = os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", "")
 
+MAX_MESSAGES = 10
+MODEL_OPTIONS = ["gemini-4-hydrogen", "Custom..."]
+
+
+def friendly_error(e):
+    text = str(e)
+    if "429" in text:
+        return "Daily free quota reached for this model. Choose another model in the sidebar or try again later."
+    if "503" in text:
+        return "The model is busy right now. Please wait a minute and try again."
+    if "API key" in text or "401" in text or "403" in text:
+        return "The API key was rejected. Check the key in .env or Streamlit Secrets."
+    return f"Something went wrong: {text}"
+
+
 st.set_page_config(page_title="AI Chat App", page_icon="💬")
 st.title("💬 AI Chat App")
 
 # Sidebar: settings
 st.sidebar.header("Settings")
-MODEL = st.sidebar.text_input("Model name", "gemini-4-hydrogen")
+choice = st.sidebar.selectbox("Model", MODEL_OPTIONS)
+if choice == "Custom...":
+    MODEL = st.sidebar.text_input("Custom model ID", "gemini-4-hydrogen")
+else:
+    MODEL = choice
+
 instructions = st.sidebar.text_area(
     "Custom instructions",
     "You are a helpful assistant. Keep answers short and clear.",
@@ -28,11 +48,13 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
     st.session_state.tokens_in = 0
     st.session_state.tokens_out = 0
+    st.session_state.count = 0
 
 if st.sidebar.button("Clear chat"):
     st.session_state.messages = []
     st.session_state.tokens_in = 0
     st.session_state.tokens_out = 0
+    st.session_state.count = 0
     st.rerun()
 
 # Show chat history
@@ -42,7 +64,13 @@ for m in st.session_state.messages:
 
 user_text = st.chat_input("Type your message")
 
+# Message limit per session
+if user_text and st.session_state.count >= MAX_MESSAGES:
+    st.warning(f"Message limit reached ({MAX_MESSAGES}). Click 'Clear chat' to start again.")
+    user_text = None
+
 if user_text:
+    st.session_state.count += 1
     st.session_state.messages.append({"role": "user", "text": user_text})
     with st.chat_message("user"):
         st.write(user_text)
@@ -51,7 +79,6 @@ if user_text:
     try:
         client = genai.Client(api_key=API_KEY)
 
-        # Build the conversation, skipping earlier error messages
         contents = [
             types.Content(
                 role="user" if m["role"] == "user" else "model",
@@ -96,7 +123,7 @@ if user_text:
             st.session_state.tokens_in += u.prompt_token_count or 0
             st.session_state.tokens_out += u.candidates_token_count or 0
     except Exception as e:
-        reply = f"Error: {e}"
+        reply = friendly_error(e)
         is_error = True
         with st.chat_message("assistant"):
             st.write(reply)
@@ -105,12 +132,13 @@ if user_text:
         {"role": "assistant", "text": reply, "error": is_error}
     )
 
-# Token usage and cost estimate
+# Usage and cost
 cost = (
     st.session_state.tokens_in * price_in
     + st.session_state.tokens_out * price_out
 ) / 1_000_000
 st.sidebar.markdown("---")
+st.sidebar.write(f"Messages used: {st.session_state.count} / {MAX_MESSAGES}")
 st.sidebar.write(f"Input tokens: {st.session_state.tokens_in}")
 st.sidebar.write(f"Output tokens: {st.session_state.tokens_out}")
 st.sidebar.write(f"Estimated cost: ${cost:.6f}")
