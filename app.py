@@ -61,38 +61,49 @@ if user_text:
             if not m.get("error")
         ]
 
-        response = None
-        for attempt in range(3):
-            try:
-                response = client.models.generate_content(
-                    model=MODEL,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=instructions,
-                        temperature=temperature,
-                        max_output_tokens=max_tokens,
-                    ),
-                )
-                break
-            except Exception as e:
-                if "503" in str(e) and attempt < 2:
-                    time.sleep(2 * (attempt + 1))
-                else:
+        usage_holder = {}
+
+        def stream_reply():
+            for attempt in range(3):
+                started = False
+                try:
+                    for chunk in client.models.generate_content_stream(
+                        model=MODEL,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            system_instruction=instructions,
+                            temperature=temperature,
+                            max_output_tokens=max_tokens,
+                        ),
+                    ):
+                        if chunk.usage_metadata:
+                            usage_holder["u"] = chunk.usage_metadata
+                        if chunk.text:
+                            started = True
+                            yield chunk.text
+                    return
+                except Exception as e:
+                    if "503" in str(e) and not started and attempt < 2:
+                        time.sleep(2 * (attempt + 1))
+                        continue
                     raise
 
-        reply = response.text or "(empty response)"
-        usage = response.usage_metadata
-        st.session_state.tokens_in += usage.prompt_token_count or 0
-        st.session_state.tokens_out += usage.candidates_token_count or 0
+        with st.chat_message("assistant"):
+            reply = st.write_stream(stream_reply())
+
+        u = usage_holder.get("u")
+        if u:
+            st.session_state.tokens_in += u.prompt_token_count or 0
+            st.session_state.tokens_out += u.candidates_token_count or 0
     except Exception as e:
         reply = f"Error: {e}"
         is_error = True
+        with st.chat_message("assistant"):
+            st.write(reply)
 
     st.session_state.messages.append(
         {"role": "assistant", "text": reply, "error": is_error}
     )
-    with st.chat_message("assistant"):
-        st.write(reply)
 
 # Token usage and cost estimate
 cost = (
