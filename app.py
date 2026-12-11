@@ -9,7 +9,8 @@ load_dotenv()
 API_KEY = os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", "")
 
 MAX_MESSAGES = 10
-MODEL_OPTIONS = ["gemini-4-hydrogen", "Custom...","gemini-3.8-flash","gemini-4-argon","gemini-decision-1"]
+
+MODEL_OPTIONS = ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-4-hydrogen", "Custom..."]
 
 
 def friendly_error(e):
